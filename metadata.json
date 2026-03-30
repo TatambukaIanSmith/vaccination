@@ -1,0 +1,7 @@
+{
+  "name": "VaxApp Uganda",
+  "description": "A comprehensive digital child vaccination management system for Ugandan parents, featuring automated schedules, health reminders, regional updates, and an AI-powered health assistant.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}

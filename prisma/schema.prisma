@@ -1,0 +1,484 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// AUTHENTICATION & USER MANAGEMENT
+// ============================================================================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  password      String
+  firstName     String
+  lastName      String
+  phone         String?
+  photoUrl      String?
+  role          UserRole  @default(MOTHER)
+  isEmailVerified Boolean @default(false)
+  isPhoneVerified Boolean @default(false)
+  lastLogin     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  // Relations
+  mother        Mother?
+  healthWorker  HealthWorker?
+  notifications Notification[]
+  communityPosts CommunityPost[]
+  communityComments CommunityComment[]
+  communityLikes CommunityLike[]
+  hospitalReviews HospitalReview[]
+
+  @@index([email])
+  @@index([role])
+}
+
+enum UserRole {
+  MOTHER
+  HEALTH_WORKER
+  ADMIN
+}
+
+// ============================================================================
+// MOTHER/GUARDIAN PROFILES
+// ============================================================================
+
+model Mother {
+  id            String    @id @default(cuid())
+  userId        String    @unique
+  age           Int
+  residence     String
+  contact       String
+  region        String
+  birthHospital String?
+  photoUrl      String?
+  emergencyContact String?
+  emergencyContactPhone String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  children      Child[]
+  notifications Notification[]
+
+  @@index([userId])
+  @@index([region])
+}
+
+// ============================================================================
+// CHILD HEALTH RECORDS
+// ============================================================================
+
+model Child {
+  id            String    @id @default(cuid())
+  motherId      String
+  name          String
+  dateOfBirth   DateTime
+  gender        Gender
+  photoUrl      String?
+  bloodType     String?
+  weight        Float?
+  height        Float?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  mother        Mother    @relation(fields: [motherId], references: [id], onDelete: Cascade)
+  vaccinationRecords VaccinationRecord[]
+  symptoms      SymptomLog[]
+  achievements  ChildAchievement[]
+  notifications Notification[]
+
+  @@index([motherId])
+  @@index([dateOfBirth])
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+// ============================================================================
+// VACCINE MANAGEMENT
+// ============================================================================
+
+model Vaccine {
+  id            String    @id @default(cuid())
+  name          String    @unique
+  prevents      String    // Disease prevented
+  description   String?
+  ageMonthsMin  Int       // Minimum age in months
+  ageMonthsMax  Int?      // Maximum age in months (null = no max)
+  doseNumber    Int       // Which dose in series (1, 2, 3, etc.)
+  intervalDays  Int?      // Days after previous dose
+  manufacturer  String?
+  batchNumber   String?
+  expiryDate    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  vaccinationRecords VaccinationRecord[]
+  schedules     VaccineSchedule[]
+
+  @@index([name])
+  @@index([ageMonthsMin])
+}
+
+model VaccineSchedule {
+  id            String    @id @default(cuid())
+  vaccineId     String
+  ageMonthsMin  Int
+  ageMonthsMax  Int?
+  doseNumber    Int
+  intervalDaysFromPrevious Int?
+  isOptional    Boolean   @default(false)
+  notes         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  vaccine       Vaccine   @relation(fields: [vaccineId], references: [id], onDelete: Cascade)
+
+  @@unique([vaccineId, doseNumber])
+  @@index([vaccineId])
+}
+
+// ============================================================================
+// VACCINATION RECORDS
+// ============================================================================
+
+model VaccinationRecord {
+  id            String    @id @default(cuid())
+  childId       String
+  vaccineId     String
+  doseNumber    Int
+  scheduledDate DateTime
+  administeredDate DateTime?
+  status        DoseStatus @default(PENDING)
+  healthWorkerId String?
+  hospitalId    String?
+  notes         String?
+  batchNumber   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  child         Child     @relation(fields: [childId], references: [id], onDelete: Cascade)
+  vaccine       Vaccine   @relation(fields: [vaccineId], references: [id])
+  healthWorker  HealthWorker? @relation(fields: [healthWorkerId], references: [id])
+  hospital      Hospital? @relation(fields: [hospitalId], references: [id])
+
+  @@unique([childId, vaccineId, doseNumber])
+  @@index([childId])
+  @@index([vaccineId])
+  @@index([status])
+  @@index([scheduledDate])
+}
+
+enum DoseStatus {
+  PENDING
+  DUE_SOON
+  OVERDUE
+  COMPLETED
+  MISSED
+  CONTRAINDICATED
+}
+
+// ============================================================================
+// SYMPTOM LOGGING
+// ============================================================================
+
+model SymptomLog {
+  id            String    @id @default(cuid())
+  childId       String
+  date          DateTime
+  symptom       String
+  severity      Severity
+  notes         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  child         Child     @relation(fields: [childId], references: [id], onDelete: Cascade)
+
+  @@index([childId])
+  @@index([date])
+}
+
+enum Severity {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+// ============================================================================
+// ACHIEVEMENTS & MILESTONES
+// ============================================================================
+
+model Achievement {
+  id            String    @id @default(cuid())
+  title         String    @unique
+  icon          String
+  description   String
+  criteria      String    // JSON describing unlock criteria
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  childAchievements ChildAchievement[]
+
+  @@index([title])
+}
+
+model ChildAchievement {
+  id            String    @id @default(cuid())
+  childId       String
+  achievementId String
+  unlockedAt    DateTime  @default(now())
+  createdAt     DateTime  @default(now())
+
+  // Relations
+  child         Child     @relation(fields: [childId], references: [id], onDelete: Cascade)
+  achievement   Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+
+  @@unique([childId, achievementId])
+  @@index([childId])
+}
+
+// ============================================================================
+// HOSPITALS & HEALTHCARE FACILITIES
+// ============================================================================
+
+model Hospital {
+  id            String    @id @default(cuid())
+  name          String
+  type          HospitalType
+  location      String
+  latitude      Float
+  longitude     Float
+  contact       String
+  email         String?
+  website       String?
+  operatingHours String? // JSON format
+  services      String[] // Array of services offered
+  capacity      Int?
+  rating        Float?   @default(0)
+  reviewCount   Int?     @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  vaccinationRecords VaccinationRecord[]
+  reviews       HospitalReview[]
+  healthWorkers HealthWorker[]
+
+  @@index([type])
+  @@index([latitude, longitude])
+}
+
+enum HospitalType {
+  NATIONAL
+  REGIONAL
+  PRIVATE
+  HC_IV
+  CLINIC
+}
+
+model HospitalReview {
+  id            String    @id @default(cuid())
+  hospitalId    String
+  userId        String
+  rating        Int       // 1-5
+  comment       String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  hospital      Hospital  @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([hospitalId, userId])
+  @@index([hospitalId])
+  @@index([userId])
+}
+
+// ============================================================================
+// HEALTH WORKERS
+// ============================================================================
+
+model HealthWorker {
+  id            String    @id @default(cuid())
+  userId        String    @unique
+  licenseNumber String    @unique
+  specialization String?
+  hospitalId    String?
+  yearsExperience Int?
+  isVerified    Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  hospital      Hospital? @relation(fields: [hospitalId], references: [id])
+  vaccinationRecords VaccinationRecord[]
+
+  @@index([userId])
+  @@index([hospitalId])
+}
+
+// ============================================================================
+// COMMUNITY FORUM
+// ============================================================================
+
+model CommunityPost {
+  id            String    @id @default(cuid())
+  userId        String
+  content       String
+  likes         Int       @default(0)
+  commentCount  Int       @default(0)
+  isModerated   Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  // Relations
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comments      CommunityComment[]
+  likes         CommunityLike[]
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model CommunityComment {
+  id            String    @id @default(cuid())
+  postId        String
+  userId        String
+  content       String
+  likes         Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  // Relations
+  post          CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([postId])
+  @@index([userId])
+}
+
+model CommunityLike {
+  id            String    @id @default(cuid())
+  postId        String
+  userId        String
+  createdAt     DateTime  @default(now())
+
+  // Relations
+  post          CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([postId])
+  @@index([userId])
+}
+
+// ============================================================================
+// NOTIFICATIONS
+// ============================================================================
+
+model Notification {
+  id            String    @id @default(cuid())
+  userId        String
+  motherId      String?
+  childId       String?
+  type          NotificationType
+  title         String
+  message       String
+  status        NotificationStatus @default(UNREAD)
+  priority      NotificationPriority @default(NORMAL)
+  actionUrl     String?
+  createdAt     DateTime  @default(now())
+  readAt        DateTime?
+
+  // Relations
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mother        Mother?   @relation(fields: [motherId], references: [id], onDelete: SetNull)
+  child         Child?    @relation(fields: [childId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+enum NotificationType {
+  DOSE_REMINDER
+  DOSE_OVERDUE
+  HEALTH_ALERT
+  COMMUNITY_REPLY
+  GENERAL
+  EMERGENCY
+}
+
+enum NotificationStatus {
+  UNREAD
+  READ
+  ARCHIVED
+}
+
+enum NotificationPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+// ============================================================================
+// NOTIFICATION PREFERENCES
+// ============================================================================
+
+model NotificationPreference {
+  id            String    @id @default(cuid())
+  userId        String    @unique
+  emailNotifications Boolean @default(true)
+  smsNotifications Boolean @default(true)
+  pushNotifications Boolean @default(true)
+  doseReminders Boolean @default(true)
+  healthAlerts  Boolean @default(true)
+  communityUpdates Boolean @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+// ============================================================================
+// AUDIT LOGGING
+// ============================================================================
+
+model AuditLog {
+  id            String    @id @default(cuid())
+  userId        String?
+  action        String
+  entity        String
+  entityId      String
+  changes       String?   // JSON of what changed
+  ipAddress     String?
+  userAgent     String?
+  createdAt     DateTime  @default(now())
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+}
